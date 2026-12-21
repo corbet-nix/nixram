@@ -287,8 +287,8 @@ systemd-oomd:
 | `nixram.oomd.pressureDurationSec` | positive int | `30` (active level) | PSI duration; rendered as `3` when `mode = "zswap"`. |
 | `nixram.oomd.pressureDiagnostics.enable` | bool | `true` only when `mode = "zswap"` | Log a periodic memory and I/O PSI snapshot. |
 | `nixram.oomd.pressureDiagnostics.onCalendar` | string | `"minutely"` | Timer cadence for the pressure snapshot. |
-| `nixram.oomd.defaultMemoryPressureLimitPercent` | null or int 1-100 | `null` | Daemon-wide `DefaultMemoryPressureLimit` in `oomd.conf`. Render an `oomd.conf.d` drop-in independently of `oomd.enable`. |
-| `nixram.oomd.defaultMemoryPressureDurationSec` | null or positive int | `null` | Daemon-wide `DefaultMemoryPressureDurationSec`. Render an `oomd.conf.d` drop-in independently of `oomd.enable`. |
+| `nixram.oomd.defaultMemoryPressureLimitPercent` | null or int 1-100 | `null` | Daemon-wide `DefaultMemoryPressureLimit` in `oomd.conf`. Renders an `oomd.conf.d` drop-in independently of `oomd.enable`. |
+| `nixram.oomd.defaultMemoryPressureDurationSec` | null or positive int | `null` | Daemon-wide `DefaultMemoryPressureDurationSec`. Renders an `oomd.conf.d` drop-in independently of `oomd.enable`. |
 | `nixram.oomd.swapUsedLimitPercent` | null or int 1-100 | `null` | Write an `oomd.conf.d` drop-in with `SwapUsedLimit`. Off by default. |
 | `nixram.oomd.units` | attribute set of submodules | `{ "sshd.service" = { }; }` | Per-unit protection rendered as systemd drop-in files. |
 | `nixram.oomd.sacrificialSlices` | attribute set of submodules | `{ }` | Slices deliberately left unprotected so oomd reclaims them first. |
@@ -315,6 +315,35 @@ systemd-oomd:
 
 The same reserved names (`-`, `-.slice`, `user`, `user.slice`) are rejected
 for `oomd.sacrificialSlices` on this backend.
+
+`nixram.oomd.userSlices` renders native systemd user-slice files under
+`/etc/systemd/user/` (`replaceExisting = true`, independently of
+`oomd.enable`); keys accept names with or without the `.slice` suffix.
+`mode = "dropin"` (default) writes
+`systemd/user/<name>.slice.d/50-nixram-memory.conf` for a built-in slice
+such as `app` or `session`; `mode = "unit"` writes a standalone
+`systemd/user/<name>.slice` unit for a custom slice such as `build`.
+Duplicate names after stripping `.slice`, lowercase size suffixes (e.g.
+`18g` — systemd silently drops such a cap), a `description` on a drop-in,
+and an entry with no `[Slice]` directives are all eval-time errors.
+
+`nixram.oomd.userSlices.<name>` fields:
+
+| Option | Type | Default | Purpose |
+| --- | --- | --- | --- |
+| `nixram.oomd.userSlices.<name>.mode` | enum `"dropin"`, `"unit"` | `"dropin"` | Drop-in under the built-in slice, or a standalone `.slice` unit. |
+| `nixram.oomd.userSlices.<name>.description` | null or string | `null` | `[Unit]` `Description=`; valid only with `mode = "unit"`. |
+| `nixram.oomd.userSlices.<name>.memoryMin` | null or string | `null` | `MemoryMin=` hard reservation (uppercase suffixes, `%`, `0`, `infinity`). |
+| `nixram.oomd.userSlices.<name>.memoryLow` | null or string | `null` | `MemoryLow=` soft floor. |
+| `nixram.oomd.userSlices.<name>.memoryHigh` | null or string | `null` | `MemoryHigh=` throttle threshold. |
+| `nixram.oomd.userSlices.<name>.memoryMax` | null or string | `null` | `MemoryMax=` hard wall. |
+| `nixram.oomd.userSlices.<name>.memorySwapMax` | null or string | `null` | `MemorySwapMax=` (e.g. `"0"`). |
+| `nixram.oomd.userSlices.<name>.cpuWeight` | null or int 1-10000 or `"idle"` | `null` | `CPUWeight=` for the slice. |
+| `nixram.oomd.userSlices.<name>.ioWeight` | null or int 1-10000 | `null` | `IOWeight=` for the slice. |
+| `nixram.oomd.userSlices.<name>.managedOOMMemoryPressure` | null or enum `"auto"`, `"kill"` | `null` | `ManagedOOMMemoryPressure=` PSI arming. |
+| `nixram.oomd.userSlices.<name>.managedOOMMemoryPressureLimitPercent` | null or int 1-100 | `null` | `ManagedOOMMemoryPressureLimit=` percentage. |
+| `nixram.oomd.userSlices.<name>.managedOOMMemoryPressureDurationSec` | null or positive int | `null` | `ManagedOOMMemoryPressureDurationSec=` in seconds. |
+| `nixram.oomd.userSlices.<name>.managedOOMPreference` | null or enum `"omit"`, `"avoid"`, `"auto"` | `null` | `ManagedOOMPreference=` kill preference. |
 
 `/tmp`:
 

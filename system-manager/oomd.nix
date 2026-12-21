@@ -132,6 +132,55 @@ let
       };
     };
 
+  # Per-user slice policies under /etc/systemd/user/: a drop-in for a
+  # built-in user slice (app, session, ...) or a standalone unit for a
+  # custom slice. Rendered unconditionally on `oomd.enable` (same contract
+  # as `oomd.units`) alongside the regular oomd drop-ins below. Safety
+  # checks (duplicate normalized names, lowercase size suffixes, a
+  # description on a drop-in, an empty [Slice] section) live in
+  # system-manager/default.nix's assertions.
+  userSliceEntry =
+    name: spec:
+    let
+      cleanName = removeSuffix ".slice" name;
+      sliceLines =
+        optional (spec.memoryMin != null) "MemoryMin=${spec.memoryMin}"
+        ++ optional (spec.memoryLow != null) "MemoryLow=${spec.memoryLow}"
+        ++ optional (spec.memoryHigh != null) "MemoryHigh=${spec.memoryHigh}"
+        ++ optional (spec.memoryMax != null) "MemoryMax=${spec.memoryMax}"
+        ++ optional (spec.memorySwapMax != null) "MemorySwapMax=${spec.memorySwapMax}"
+        ++ optional (spec.cpuWeight != null) "CPUWeight=${toString spec.cpuWeight}"
+        ++ optional (spec.ioWeight != null) "IOWeight=${toString spec.ioWeight}"
+        ++ optional (
+          spec.managedOOMMemoryPressure != null
+        ) "ManagedOOMMemoryPressure=${spec.managedOOMMemoryPressure}"
+        ++ optional (
+          spec.managedOOMMemoryPressureLimitPercent != null
+        ) "ManagedOOMMemoryPressureLimit=${toString spec.managedOOMMemoryPressureLimitPercent}%"
+        ++ optional (
+          spec.managedOOMMemoryPressureDurationSec != null
+        ) "ManagedOOMMemoryPressureDurationSec=${toString spec.managedOOMMemoryPressureDurationSec}s"
+        ++ optional (spec.managedOOMPreference != null) "ManagedOOMPreference=${spec.managedOOMPreference}";
+    in
+    if spec.mode == "unit" then
+      {
+        name = "systemd/user/${cleanName}.slice";
+        value = {
+          replaceExisting = true;
+          text =
+            (optionalString (spec.description != null) "[Unit]\nDescription=${spec.description}\n\n")
+            + "[Slice]\n${concatStringsSep "\n" sliceLines}\n";
+        };
+      }
+    else
+      {
+        name = "systemd/user/${cleanName}.slice.d/50-nixram-memory.conf";
+        value = {
+          replaceExisting = true;
+          text = "[Slice]\n${concatStringsSep "\n" sliceLines}\n";
+        };
+      };
+
   # Same as modules/oomd.nix's sacrificialSliceEntry -- systemd.slices.<name>
   # is a real, supported system-manager option (see file header), so this
   # ports over verbatim.
@@ -170,6 +219,7 @@ in
     # its own oomd.conf.d drop-in instead of a native option.
     environment.etc =
       listToAttrs (mapAttrsToList unitDropinEntry cfg.oomd.units)
+      // listToAttrs (mapAttrsToList userSliceEntry cfg.oomd.userSlices)
       // optionalAttrs (cfg.oomd.swapUsedLimitPercent != null) {
         "systemd/oomd.conf.d/nixram-swap-used-limit.conf" = {
           replaceExisting = true;

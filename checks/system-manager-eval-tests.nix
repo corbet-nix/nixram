@@ -75,6 +75,44 @@ let
     nixram.oomd.swapUsedLimitPercent = 90;
   };
 
+  # User slices (systemd/user/) with nixram's slice arming off: proves
+  # user-slice rendering is independent of `oomd.enable`. Covers a
+  # built-in drop-in (app), a `.slice`-suffixed drop-in key (session.slice,
+  # normalized to session), and a standalone custom unit (build).
+  cfg-user-slices = evalFor {
+    nixram.level = "24G";
+    nixram.oomd.enable = false;
+    nixram.oomd.userSlices = {
+      app = {
+        mode = "dropin";
+        memoryLow = "8G";
+        memoryHigh = "14G";
+        memoryMax = "18G";
+      };
+      "session.slice" = {
+        mode = "dropin";
+        memoryMin = "2G";
+        memorySwapMax = "0";
+        cpuWeight = 200;
+        managedOOMMemoryPressure = "kill";
+        managedOOMMemoryPressureLimitPercent = 80;
+      };
+      build = {
+        mode = "unit";
+        description = "Local builds";
+        memoryHigh = "10G";
+        memoryMax = "14G";
+        memorySwapMax = "0";
+        cpuWeight = 10;
+        ioWeight = 10;
+        managedOOMMemoryPressure = "kill";
+        managedOOMMemoryPressureLimitPercent = 60;
+        managedOOMMemoryPressureDurationSec = 10;
+        managedOOMPreference = "auto";
+      };
+    };
+  };
+
   # A host must be able to override just ONE slice with a plain assignment, no lib.mkForce --
   # the missing-mkDefault regression guard (system-manager/oomd.nix), the same escape hatch
   # checks/default.nix's NixOS-side equivalent test
@@ -688,6 +726,74 @@ let
             cfg-override-oomd-defaults.environment.etc."systemd/oomd.conf.d/nixram-swap-used-limit.conf".text
       )
       "environment.etc keys: ${builtins.toJSON (builtins.attrNames cfg-override-oomd-defaults.environment.etc)}"
+    )
+
+    # --- oomd.userSlices (systemd/user/ drop-ins and standalone units) -------
+    (check "sm-user-slices/none-rendered-by-default" (
+      !(builtins.any (lib.hasPrefix "systemd/user/") (builtins.attrNames cfg-24G.environment.etc))
+    ) "environment.etc keys: ${builtins.toJSON (builtins.attrNames cfg-24G.environment.etc)}")
+
+    (check "sm-user-slices/app-dropin-rendered-with-oomd-disabled" (
+      cfg-user-slices.environment.etc ? "systemd/user/app.slice.d/50-nixram-memory.conf"
+      &&
+        cfg-user-slices.environment.etc."systemd/user/app.slice.d/50-nixram-memory.conf".replaceExisting
+        == true
+      &&
+        cfg-user-slices.environment.etc."systemd/user/app.slice.d/50-nixram-memory.conf".text
+        == "[Slice]\nMemoryLow=8G\nMemoryHigh=14G\nMemoryMax=18G\n"
+      && !(cfg-user-slices.systemd.slices ? "-")
+    ) "environment.etc keys: ${builtins.toJSON (builtins.attrNames cfg-user-slices.environment.etc)}")
+
+    (check "sm-user-slices/session-slice-suffix-normalized" (
+      cfg-user-slices.environment.etc ? "systemd/user/session.slice.d/50-nixram-memory.conf"
+      &&
+        cfg-user-slices.environment.etc."systemd/user/session.slice.d/50-nixram-memory.conf".replaceExisting
+        == true
+      &&
+        cfg-user-slices.environment.etc."systemd/user/session.slice.d/50-nixram-memory.conf".text
+        == "[Slice]\nMemoryMin=2G\nMemorySwapMax=0\nCPUWeight=200\nManagedOOMMemoryPressure=kill\nManagedOOMMemoryPressureLimit=80%\n"
+    ) "environment.etc keys: ${builtins.toJSON (builtins.attrNames cfg-user-slices.environment.etc)}")
+
+    (check "sm-user-slices/build-unit-rendered" (
+      cfg-user-slices.environment.etc ? "systemd/user/build.slice"
+      && cfg-user-slices.environment.etc."systemd/user/build.slice".replaceExisting == true
+      &&
+        cfg-user-slices.environment.etc."systemd/user/build.slice".text
+        == "[Unit]\nDescription=Local builds\n\n[Slice]\nMemoryHigh=10G\nMemoryMax=14G\nMemorySwapMax=0\nCPUWeight=10\nIOWeight=10\nManagedOOMMemoryPressure=kill\nManagedOOMMemoryPressureLimit=60%\nManagedOOMMemoryPressureDurationSec=10s\nManagedOOMPreference=auto\n"
+    ) "environment.etc keys: ${builtins.toJSON (builtins.attrNames cfg-user-slices.environment.etc)}")
+
+    (check "sm-user-slices/lowercase-size-suffix-rejected" (evalFails {
+      nixram.level = "24G";
+      nixram.oomd.userSlices.app.memoryMax = "18g";
+    }) "expected evaluation to fail (lowercase size suffix 18g) but it succeeded")
+
+    (check "sm-user-slices/description-on-dropin-rejected" (evalFails {
+      nixram.level = "24G";
+      nixram.oomd.userSlices.app = {
+        mode = "dropin";
+        description = "Sessions";
+        memoryMax = "18G";
+      };
+    }) "expected evaluation to fail (description on a dropin-mode user slice) but it succeeded")
+
+    (check "sm-user-slices/empty-slice-rejected" (evalFails {
+      nixram.level = "24G";
+      nixram.oomd.userSlices.empty = { };
+    }) "expected evaluation to fail (user slice with no [Slice] directives) but it succeeded")
+
+    (check "sm-user-slices/duplicate-normalized-name-rejected"
+      (evalFails {
+        nixram.level = "24G";
+        nixram.oomd.userSlices = {
+          app = {
+            memoryMax = "1G";
+          };
+          "app.slice" = {
+            memoryMax = "2G";
+          };
+        };
+      })
+      "expected evaluation to fail (duplicate normalized user slice name app/app.slice) but it succeeded"
     )
 
     # --- oomd-unit-all-null (fully-degenerate case) -------------------------

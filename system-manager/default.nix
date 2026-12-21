@@ -254,6 +254,107 @@ in
         description = "Same option as the NixOS module's `oomd.sacrificialSlices` -- systemd.slices.<name> is a real, supported system-manager option, so this renders identically.";
       };
 
+      userSlices = mkOption {
+        type = types.attrsOf (
+          types.submodule {
+            options = {
+              mode = mkOption {
+                type = types.enum [
+                  "dropin"
+                  "unit"
+                ];
+                default = "dropin";
+                description = ''
+                  Whether to render a drop-in under
+                  `/etc/systemd/user/<name>.slice.d/50-nixram-memory.conf`
+                  (`"dropin"`, for extending built-in slices such as `app` or
+                  `session`) or a standalone `/etc/systemd/user/<name>.slice`
+                  unit file (`"unit"`, for custom slices such as `build`).
+                '';
+              };
+              description = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                description = "Optional `[Unit]` Description= line; valid only when `mode = \"unit\"`.";
+              };
+              memoryMin = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                description = "systemd MemoryMin= for this user slice (uppercase unit suffixes K/M/G/T/P/E, %, 0, or infinity).";
+              };
+              memoryLow = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                description = "systemd MemoryLow= for this user slice.";
+              };
+              memoryHigh = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                description = "systemd MemoryHigh= for this user slice.";
+              };
+              memoryMax = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                description = "systemd MemoryMax= for this user slice.";
+              };
+              memorySwapMax = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                description = "systemd MemorySwapMax= for this user slice (e.g. \"0\").";
+              };
+              cpuWeight = mkOption {
+                type = types.nullOr (types.either (types.ints.between 1 10000) (types.enum [ "idle" ]));
+                default = null;
+                description = "systemd CPUWeight= for this user slice (1-10000 or \"idle\").";
+              };
+              ioWeight = mkOption {
+                type = types.nullOr (types.ints.between 1 10000);
+                default = null;
+                description = "systemd IOWeight= for this user slice (1-10000).";
+              };
+              managedOOMMemoryPressure = mkOption {
+                type = types.nullOr (
+                  types.enum [
+                    "auto"
+                    "kill"
+                  ]
+                );
+                default = null;
+                description = "systemd ManagedOOMMemoryPressure= for this user slice.";
+              };
+              managedOOMMemoryPressureLimitPercent = mkOption {
+                type = types.nullOr (types.ints.between 1 100);
+                default = null;
+                description = "systemd ManagedOOMMemoryPressureLimit= percentage (1-100) for this user slice.";
+              };
+              managedOOMMemoryPressureDurationSec = mkOption {
+                type = types.nullOr types.ints.positive;
+                default = null;
+                description = "systemd ManagedOOMMemoryPressureDurationSec= (seconds) for this user slice.";
+              };
+              managedOOMPreference = mkOption {
+                type = types.nullOr (
+                  types.enum [
+                    "omit"
+                    "avoid"
+                    "auto"
+                  ]
+                );
+                default = null;
+                description = "systemd ManagedOOMPreference= for this user slice.";
+              };
+            };
+          }
+        );
+        default = { };
+        description = ''
+          Per-user systemd slice memory and oomd policies written under
+          `/etc/systemd/user/` (rendered with `replaceExisting = true`,
+          independently of `oomd.enable`). Keys accept names with or without
+          the `.slice` suffix.
+        '';
+      };
+
       defaultMemoryPressureLimitPercent = mkOption {
         type = types.nullOr (types.ints.between 1 100);
         default = null;
@@ -364,6 +465,80 @@ in
           would be silently discarded by an internal merge, losing its
           MemoryHigh/MemoryMax containment with no error. Pick a different
           slice name for whatever workload you're sacrificing.
+        '';
+      }
+      {
+        # Both "app" and "app.slice" would normalize to the same rendered
+        # file (userSliceEntry strips the suffix) and silently drop one
+        # entry in the attrset merge in system-manager/oomd.nix.
+        assertion =
+          let
+            names = map (removeSuffix ".slice") (builtins.attrNames cfg.oomd.userSlices);
+          in
+          builtins.length names == builtins.length (unique names);
+        message = ''
+          nixram.oomd.userSlices has duplicate slice names after
+          stripping the optional ".slice" suffix (e.g. both "app" and
+          "app.slice" set) -- one entry would be silently dropped when
+          rendering to /etc/systemd/user/. Keep only one spelling per slice.
+        '';
+      }
+      {
+        # systemd's size parser rejects lowercase suffixes (e.g. "18g") and
+        # silently drops the whole cap; only uppercase K/M/G/T/P/E, %, 0, or
+        # infinity are accepted, so catch the lowercase form at eval time.
+        assertion = builtins.all (
+          { spec, ... }:
+          builtins.all (value: value == null || builtins.match ".*[0-9][kmgtpe]" value == null) [
+            spec.memoryMin
+            spec.memoryLow
+            spec.memoryHigh
+            spec.memoryMax
+            spec.memorySwapMax
+          ]
+        ) (mapAttrsToList (name: spec: { inherit name spec; }) cfg.oomd.userSlices);
+        message = ''
+          nixram.oomd.userSlices values must use uppercase size suffixes:
+          systemd's size parser rejects lowercase suffixes (e.g. "18g") and
+          silently drops the cap. Use uppercase K/M/G/T/P/E, %, 0, or
+          infinity instead.
+        '';
+      }
+      {
+        assertion = builtins.all (spec: spec.mode == "unit" || spec.description == null) (
+          builtins.attrValues cfg.oomd.userSlices
+        );
+        message = ''
+          nixram.oomd.userSlices: description is only valid when
+          mode = "unit" -- a drop-in ([Slice] only) would silently ignore a
+          declared Description=. Set mode = "unit" or drop the description.
+        '';
+      }
+      {
+        # An entry with no [Slice] directives would render an empty
+        # [Slice] section, a silent no-op that clarifies nothing.
+        assertion = builtins.all (
+          spec:
+          spec.memoryMin != null
+          || spec.memoryLow != null
+          || spec.memoryHigh != null
+          || spec.memoryMax != null
+          || spec.memorySwapMax != null
+          || spec.cpuWeight != null
+          || spec.ioWeight != null
+          || spec.managedOOMMemoryPressure != null
+          || spec.managedOOMMemoryPressureLimitPercent != null
+          || spec.managedOOMMemoryPressureDurationSec != null
+          || spec.managedOOMPreference != null
+        ) (builtins.attrValues cfg.oomd.userSlices);
+        message = ''
+          nixram.oomd.userSlices entry sets no [Slice] directives
+          (memoryMin/memoryLow/memoryHigh/memoryMax/memorySwapMax/
+          cpuWeight/ioWeight/managedOOMMemoryPressure/
+          managedOOMMemoryPressureLimitPercent/
+          managedOOMMemoryPressureDurationSec/managedOOMPreference all
+          null) -- it would render an empty [Slice] section. Set at least
+          one field or remove the entry.
         '';
       }
     ];
