@@ -1191,6 +1191,11 @@ RAM is plentiful. Not measured; a benchmark that shows otherwise moves it.
 asked for it; everyone else defers to kcompactd instead of stalling in the
 fault path.
 
+A host may override it with `nixram.thp.defrag` (null = the tier's value).
+With the mTHP sizes set to `always`, `defer` and `defer+madvise` wake kswapd
+and kcompactd on every failed huge-page fault; such a host sets `never`, so
+those faults give up silently and fall back to base pages.
+
 **shmem `advise` — directed;** 2M shmem `advise` with it, and the mTHP shmem
 sizes (8K-1M) `never` — extrapolated: file-backed THP is opt-in, and only the
 PMD size gets it, for the same fragmentation reason as above.

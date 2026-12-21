@@ -237,6 +237,7 @@ Transparent hugepages:
 | Option | Type | Default | Purpose |
 | --- | --- | --- | --- |
 | `nixram.thp.enable` | bool | `true` | Apply the level's THP policy on the kernel command line and through the `nixram-thp` service. |
+| `nixram.thp.defrag` | null or enum `"always"`, `"defer"`, `"defer+madvise"`, `"madvise"`, `"never"` | `null` | Per-host override of the tier's `defrag` switch; `null` keeps the tier value. Run-time only (sysfs via `nixram-thp.service`). |
 | `nixram.hardware.arch` | enum `"x86_64"`, `"aarch64"` | Host CPU name | CPU architecture fact that selects the THP size table. |
 | `nixram.hardware.basePageKiB` | enum `4`, `16`, `64` | `4` | Kernel base page size in KiB. Non-4 KiB kernels get only the top-level THP switches. |
 | `nixram.thp.rendered` | raw (read-only, internal) | computed | Rendered THP policy used by the checks. |
@@ -260,6 +261,7 @@ Core and hardware facts:
 | `nixram.sysctls.enable` | bool | `true` | Enable the rendered `/etc/sysctl.d/90-nixram.conf` and its reapply bridge. |
 | `nixram.minFreeKbytesOverride` | null or positive int | `null` | Escape hatch that renders `vm.min_free_kbytes`. No level sets it by default. |
 | `nixram.thp.enable` | bool | `true` | Apply the level's THP policy through run-time sysfs writes. |
+| `nixram.thp.defrag` | null or enum `"always"`, `"defer"`, `"defer+madvise"`, `"madvise"`, `"never"` | `null` | Per-host override of the tier's `defrag` switch; `null` keeps the tier value. Reaches sysfs only via `nixram-thp.service` on activation (no boot path). |
 | `nixram.hardware.arch` | enum `"x86_64"`, `"aarch64"` | Host CPU name | CPU architecture fact that selects the THP size table. |
 | `nixram.hardware.basePageKiB` | enum `4`, `16`, `64` | `4` | Kernel base page size in KiB. |
 | `nixram.thp.rendered` | raw (read-only, internal) | computed | Rendered THP policy used by the checks. |
