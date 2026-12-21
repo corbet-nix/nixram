@@ -65,6 +65,11 @@ let
   cfg-512M = evalFor { nixram.level = "512M"; };
   cfg-1G = evalFor { nixram.level = "1G"; };
   cfg-128G = evalFor { nixram.level = "128G"; };
+  cfg-thp-defrag-never = evalFor {
+    nixram.level = "128G";
+    nixram.thp.defrag = "never";
+  };
+  cfg-thp-defrag-null = evalFor { nixram.level = "128G"; };
   cfg-sysctl-reapply-disabled = evalFor {
     nixram.level = "512M";
     nixram.sysctls.reapplyBridge.enable = false;
@@ -497,7 +502,36 @@ let
   };
   thpIsParam = p: lib.hasPrefix "transparent_hugepage" p || lib.hasPrefix "thp_" p;
 
-  thpChecks = thpTierChecks ++ thpLevelChecks ++ [
+  thpDefragTierDefrag = levelsData.levels."128G".thp.defrag;
+  thpDefrag128Writes = cfg-128G.nixram.thp.rendered;
+  thpDefragWriteOf =
+    rendered: path: map (w: w.value) (builtins.filter (w: w.path == path) rendered.writes);
+  thpDefragWithout =
+    rendered: builtins.filter (w: w.path != "${thpLib.sysfs}/defrag") rendered.writes;
+
+  thpDefragChecks = [
+    (check "thp-defrag/null-keeps-tier" (
+      thpDefragWriteOf cfg-thp-defrag-null.nixram.thp.rendered "${thpLib.sysfs}/defrag"
+      == [ thpDefragTierDefrag ]
+      && cfg-thp-defrag-null.nixram.thp.rendered.kernelParams == thpDefrag128Writes.kernelParams
+      && cfg-thp-defrag-null.nixram.thp.rendered.writes == thpDefrag128Writes.writes
+      && cfg-thp-defrag-null.nixram.thp.defrag == null
+    ) "null defrag changed the rendered policy")
+    (check "thp-defrag/override-replaces-defrag-only" (
+      thpDefragWriteOf cfg-thp-defrag-never.nixram.thp.rendered "${thpLib.sysfs}/defrag" == [ "never" ]
+      && thpDefragWithout cfg-thp-defrag-never.nixram.thp.rendered == thpDefragWithout thpDefrag128Writes
+      && lib.sort lib.lessThan cfg-thp-defrag-never.nixram.thp.rendered.kernelParams
+      == lib.sort lib.lessThan thpDefrag128Writes.kernelParams
+    ) "override changed more than the defrag write")
+    (check "thp-defrag/invalid-refused" (
+      evalFailsBuild {
+        nixram.level = "128G";
+        nixram.thp.defrag = "sometimes";
+      }
+    ) "an invalid defrag value was accepted (evalFailsBuild forcing system.build.toplevel)")
+  ];
+
+  thpChecks = thpTierChecks ++ thpLevelChecks ++ thpDefragChecks ++ [
     (check "thp/8G-exact-kernel-params" (
       lib.filter thpIsParam cfg-by-level."8G".boot.kernelParams == [
         "transparent_hugepage=madvise"

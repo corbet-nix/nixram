@@ -246,6 +246,12 @@ let
     };
   };
 
+  cfg-thp-defrag-never = evalFor {
+    nixram.level = "128G";
+    nixram.thp.defrag = "never";
+  };
+  cfg-thp-defrag-null = evalFor { nixram.level = "128G"; };
+
   # --- transparent hugepages (rationale.md [20]): run-time path only -------
   levelsData = import ../levels.nix;
   thpSysfs = "/sys/kernel/mm/transparent_hugepage";
@@ -290,6 +296,25 @@ let
           }).systemd.services ? nixram-thp
         )
       ) "thp.enable = false still rendered nixram-thp.service")
+      (check "thp-defrag/null-keeps-tier" (
+        let
+          r = cfg-thp-defrag-null.nixram.thp.rendered;
+          tierDefrag = levelsData.levels."128G".thp.defrag;
+          defragWrite = map (w: w.value) (builtins.filter (w: w.path == "${thpSysfs}/defrag") r.writes);
+        in
+        defragWrite == [ tierDefrag ] && cfg-thp-defrag-null.nixram.thp.defrag == null
+      ) "null defrag did not keep the 128G tier value")
+      (check "thp-defrag/override-replaces-defrag-only" (
+        let
+          r = cfg-thp-defrag-never.nixram.thp.rendered;
+          base = cfg-thp-defrag-null.nixram.thp.rendered;
+          defragWrite = map (w: w.value) (builtins.filter (w: w.path == "${thpSysfs}/defrag") r.writes);
+          withoutDefrag = rendered: builtins.filter (w: w.path != "${thpSysfs}/defrag") rendered.writes;
+        in
+        defragWrite == [ "never" ]
+        && withoutDefrag r == withoutDefrag base
+        && r.kernelParams == base.kernelParams
+      ) "override changed more than the defrag write")
     ];
 
   results = [
