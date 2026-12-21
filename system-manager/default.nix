@@ -254,6 +254,36 @@ in
         description = "Same option as the NixOS module's `oomd.sacrificialSlices` -- systemd.slices.<name> is a real, supported system-manager option, so this renders identically.";
       };
 
+      defaultMemoryPressureLimitPercent = mkOption {
+        type = types.nullOr (types.ints.between 1 100);
+        default = null;
+        description = ''
+          Daemon-wide `DefaultMemoryPressureLimit` in oomd.conf's [OOM]
+          section, or null to leave systemd's own compiled-in default
+          alone. Rendered as an `oomd.conf.d/` drop-in
+          (`replaceExisting = true`) independently of `oomd.enable`,
+          since system-manager has no `systemd.oomd.*` option surface
+          (see the file header). Same option as the NixOS module's
+          `oomd.defaultMemoryPressureLimitPercent` -- see
+          modules/default.nix for the full reasoning.
+        '';
+      };
+
+      defaultMemoryPressureDurationSec = mkOption {
+        type = types.nullOr types.ints.positive;
+        default = null;
+        description = ''
+          Daemon-wide `DefaultMemoryPressureDurationSec` in oomd.conf's
+          [OOM] section, or null to leave systemd's own compiled-in
+          default alone. Rendered as an `oomd.conf.d/` drop-in
+          (`replaceExisting = true`) independently of `oomd.enable`,
+          since system-manager has no `systemd.oomd.*` option surface
+          (see the file header). Same option as the NixOS module's
+          `oomd.defaultMemoryPressureDurationSec` -- see
+          modules/default.nix for the full reasoning.
+        '';
+      };
+
       swapUsedLimitPercent = mkOption {
         type = types.nullOr (types.ints.between 1 100);
         default = null;

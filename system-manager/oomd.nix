@@ -51,6 +51,17 @@ let
   # instruction to adapt to what the host has now -- see rationale.md [10].
   zswapOomdPressureDurationSec = 3;
 
+  # Daemon-wide oomd defaults, rendered as an oomd.conf.d/ drop-in below
+  # (system-manager has no `systemd.oomd.*` option surface). Built from
+  # whichever of the two options is set; empty when both are null.
+  oomdDefaultLines =
+    optional (
+      cfg.oomd.defaultMemoryPressureLimitPercent != null
+    ) "DefaultMemoryPressureLimit=${toString cfg.oomd.defaultMemoryPressureLimitPercent}%"
+    ++ optional (
+      cfg.oomd.defaultMemoryPressureDurationSec != null
+    ) "DefaultMemoryPressureDurationSec=${toString cfg.oomd.defaultMemoryPressureDurationSec}s";
+
   pressureSliceConfig = {
     ManagedOOMMemoryPressure = "kill";
     ManagedOOMMemoryPressureLimit = "${toString cfg.oomd.pressureLimitPercent}%";
@@ -165,6 +176,15 @@ in
           text = ''
             [OOM]
             SwapUsedLimit=${toString cfg.oomd.swapUsedLimitPercent}%
+          '';
+        };
+      }
+      // optionalAttrs (oomdDefaultLines != [ ]) {
+        "systemd/oomd.conf.d/nixram-oomd-defaults.conf" = {
+          replaceExisting = true;
+          text = ''
+            [OOM]
+            ${concatStringsSep "\n" oomdDefaultLines}
           '';
         };
       };

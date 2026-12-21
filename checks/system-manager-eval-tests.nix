@@ -58,6 +58,23 @@ let
     nixram.oomd.enable = false;
   };
 
+  # Daemon-wide duration only, with nixram's slice arming off: proves the
+  # oomd-defaults drop-in renders independently of `oomd.enable`.
+  cfg-oomd-defaults-duration-only = evalFor {
+    nixram.level = "24G";
+    nixram.oomd.enable = false;
+    nixram.oomd.defaultMemoryPressureDurationSec = 3;
+  };
+
+  # Both daemon-wide defaults alongside swapUsedLimitPercent: each
+  # drop-in must render independently.
+  cfg-override-oomd-defaults = evalFor {
+    nixram.level = "24G";
+    nixram.oomd.defaultMemoryPressureLimitPercent = 80;
+    nixram.oomd.defaultMemoryPressureDurationSec = 20;
+    nixram.oomd.swapUsedLimitPercent = 90;
+  };
+
   # A host must be able to override just ONE slice with a plain assignment, no lib.mkForce --
   # the missing-mkDefault regression guard (system-manager/oomd.nix), the same escape hatch
   # checks/default.nix's NixOS-side equivalent test
@@ -228,10 +245,12 @@ let
     ) levelsData.levelNames
     ++ [
       (check "thp/disabled-renders-no-unit" (
-        !((evalFor {
-          nixram.level = "24G";
-          nixram.thp.enable = false;
-        }).systemd.services ? nixram-thp)
+        !(
+          (evalFor {
+            nixram.level = "24G";
+            nixram.thp.enable = false;
+          }).systemd.services ? nixram-thp
+        )
       ) "thp.enable = false still rendered nixram-thp.service")
     ];
 
@@ -623,6 +642,54 @@ let
       !(cfg-24G.environment.etc ? "systemd/oomd.conf.d/nixram-swap-used-limit.conf")
     ) "environment.etc keys: ${builtins.toJSON (builtins.attrNames cfg-24G.environment.etc)}")
 
+    # --- oomd daemon-wide defaults (oomd.conf.d drop-in) ---------------------
+    (check "sm-oomd-defaults/not-rendered-by-default" (
+      !(cfg-24G.environment.etc ? "systemd/oomd.conf.d/nixram-oomd-defaults.conf")
+    ) "environment.etc keys: ${builtins.toJSON (builtins.attrNames cfg-24G.environment.etc)}")
+
+    (check "sm-oomd-defaults/duration-only-rendered-with-oomd-disabled"
+      (
+        cfg-oomd-defaults-duration-only.environment.etc ? "systemd/oomd.conf.d/nixram-oomd-defaults.conf"
+        &&
+          cfg-oomd-defaults-duration-only.environment.etc."systemd/oomd.conf.d/nixram-oomd-defaults.conf".replaceExisting
+          == true
+        &&
+          lib.hasInfix "[OOM]"
+            cfg-oomd-defaults-duration-only.environment.etc."systemd/oomd.conf.d/nixram-oomd-defaults.conf".text
+        &&
+          lib.hasInfix "DefaultMemoryPressureDurationSec=3s"
+            cfg-oomd-defaults-duration-only.environment.etc."systemd/oomd.conf.d/nixram-oomd-defaults.conf".text
+        && !(lib.hasInfix "DefaultMemoryPressureLimit="
+          cfg-oomd-defaults-duration-only.environment.etc."systemd/oomd.conf.d/nixram-oomd-defaults.conf".text
+        )
+        && !(cfg-oomd-defaults-duration-only.systemd.slices ? "-")
+      )
+      "environment.etc keys: ${builtins.toJSON (builtins.attrNames cfg-oomd-defaults-duration-only.environment.etc)}"
+    )
+
+    (check "sm-oomd-defaults/both-limits-rendered-alongside-swap-used-limit"
+      (
+        cfg-override-oomd-defaults.environment.etc ? "systemd/oomd.conf.d/nixram-oomd-defaults.conf"
+        &&
+          cfg-override-oomd-defaults.environment.etc."systemd/oomd.conf.d/nixram-oomd-defaults.conf".replaceExisting
+          == true
+        &&
+          lib.hasInfix "[OOM]"
+            cfg-override-oomd-defaults.environment.etc."systemd/oomd.conf.d/nixram-oomd-defaults.conf".text
+        &&
+          lib.hasInfix "DefaultMemoryPressureLimit=80%"
+            cfg-override-oomd-defaults.environment.etc."systemd/oomd.conf.d/nixram-oomd-defaults.conf".text
+        &&
+          lib.hasInfix "DefaultMemoryPressureDurationSec=20s"
+            cfg-override-oomd-defaults.environment.etc."systemd/oomd.conf.d/nixram-oomd-defaults.conf".text
+        && cfg-override-oomd-defaults.environment.etc ? "systemd/oomd.conf.d/nixram-swap-used-limit.conf"
+        &&
+          lib.hasInfix "SwapUsedLimit=90%"
+            cfg-override-oomd-defaults.environment.etc."systemd/oomd.conf.d/nixram-swap-used-limit.conf".text
+      )
+      "environment.etc keys: ${builtins.toJSON (builtins.attrNames cfg-override-oomd-defaults.environment.etc)}"
+    )
+
     # --- oomd-unit-all-null (fully-degenerate case) -------------------------
     (check "sm-oomd-unit-all-null/dropin-is-service-section-only"
       (
@@ -680,57 +747,44 @@ let
     )
 
     # --- tmp ---------------------------------------------------------------
-    (check "sm-tmp/default-cleanup-rules"
-      (
-        lib.elem "q /tmp 1777 root root 10d" cfg-24G.systemd.tmpfiles.rules
-        && lib.elem "q /var/tmp 1777 root root 30d" cfg-24G.systemd.tmpfiles.rules
-      )
-      "rules: ${builtins.toJSON cfg-24G.systemd.tmpfiles.rules}"
-    )
+    (check "sm-tmp/default-cleanup-rules" (
+      lib.elem "q /tmp 1777 root root 10d" cfg-24G.systemd.tmpfiles.rules
+      && lib.elem "q /var/tmp 1777 root root 30d" cfg-24G.systemd.tmpfiles.rules
+    ) "rules: ${builtins.toJSON cfg-24G.systemd.tmpfiles.rules}")
 
-    (check "sm-tmp/display-socket-dirs-excluded"
-      (lib.all (p: lib.elem "x ${p}" cfg-24G.systemd.tmpfiles.rules) [
+    (check "sm-tmp/display-socket-dirs-excluded" (lib.all
+      (p: lib.elem "x ${p}" cfg-24G.systemd.tmpfiles.rules)
+      [
         "/tmp/.X11-unix"
         "/tmp/.ICE-unix"
         "/tmp/.XIM-unix"
         "/tmp/.font-unix"
         "/tmp/.Test-unix"
-      ])
-      "rules: ${builtins.toJSON cfg-24G.systemd.tmpfiles.rules}"
-    )
+      ]
+    ) "rules: ${builtins.toJSON cfg-24G.systemd.tmpfiles.rules}")
 
     (check "sm-tmp/cleanup-works-without-master-switch"
       (lib.elem "q /tmp 1777 root root 10d" cfg-tmp-cleanup-without-master.systemd.tmpfiles.rules)
       "rules: ${builtins.toJSON cfg-tmp-cleanup-without-master.systemd.tmpfiles.rules}"
     )
 
-    (check "sm-tmp/disk-declares-zfs-mount-unit"
-      (
-        let
-          m = lib.findFirst (x: x.where == "/tmp") null cfg-tmp-disk.systemd.mounts;
-        in
-        m != null
-        && m.what == "tank/system/tmp"
-        && m.type == "zfs"
-        && lib.elem "local-fs.target" m.wantedBy
-      )
-      "mounts: ${builtins.toJSON cfg-tmp-disk.systemd.mounts}"
-    )
+    (check "sm-tmp/disk-declares-zfs-mount-unit" (
+      let
+        m = lib.findFirst (x: x.where == "/tmp") null cfg-tmp-disk.systemd.mounts;
+      in
+      m != null && m.what == "tank/system/tmp" && m.type == "zfs" && lib.elem "local-fs.target" m.wantedBy
+    ) "mounts: ${builtins.toJSON cfg-tmp-disk.systemd.mounts}")
 
-    (check "sm-tmp/disk-mount-ordered-after-zfs-import"
-      (
-        let
-          m = lib.findFirst (x: x.where == "/tmp") null cfg-tmp-disk.systemd.mounts;
-        in
-        m != null
-        && m.unitConfig.Requires == "zfs-mount.service"
-        && m.unitConfig.After == "zfs-mount.service"
-      )
-      "mounts: ${builtins.toJSON cfg-tmp-disk.systemd.mounts}"
-    )
+    (check "sm-tmp/disk-mount-ordered-after-zfs-import" (
+      let
+        m = lib.findFirst (x: x.where == "/tmp") null cfg-tmp-disk.systemd.mounts;
+      in
+      m != null
+      && m.unitConfig.Requires == "zfs-mount.service"
+      && m.unitConfig.After == "zfs-mount.service"
+    ) "mounts: ${builtins.toJSON cfg-tmp-disk.systemd.mounts}")
 
-    (check "sm-tmp/disk-without-dataset-refused"
-      (evalFails { nixram.tmp.disk.enable = true; })
+    (check "sm-tmp/disk-without-dataset-refused" (evalFails { nixram.tmp.disk.enable = true; })
       "system-manager accepted a disk-backed /tmp with no dataset (it cannot mount a non-ZFS /tmp itself)"
     )
   ]

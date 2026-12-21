@@ -287,6 +287,8 @@ systemd-oomd:
 | `nixram.oomd.pressureDurationSec` | positive int | `30` (active level) | PSI duration; rendered as `3` when `mode = "zswap"`. |
 | `nixram.oomd.pressureDiagnostics.enable` | bool | `true` only when `mode = "zswap"` | Log a periodic memory and I/O PSI snapshot. |
 | `nixram.oomd.pressureDiagnostics.onCalendar` | string | `"minutely"` | Timer cadence for the pressure snapshot. |
+| `nixram.oomd.defaultMemoryPressureLimitPercent` | null or int 1-100 | `null` | Daemon-wide `DefaultMemoryPressureLimit` in `oomd.conf`. Render an `oomd.conf.d` drop-in independently of `oomd.enable`. |
+| `nixram.oomd.defaultMemoryPressureDurationSec` | null or positive int | `null` | Daemon-wide `DefaultMemoryPressureDurationSec`. Render an `oomd.conf.d` drop-in independently of `oomd.enable`. |
 | `nixram.oomd.swapUsedLimitPercent` | null or int 1-100 | `null` | Write an `oomd.conf.d` drop-in with `SwapUsedLimit`. Off by default. |
 | `nixram.oomd.units` | attribute set of submodules | `{ "sshd.service" = { }; }` | Per-unit protection rendered as systemd drop-in files. |
 | `nixram.oomd.sacrificialSlices` | attribute set of submodules | `{ }` | Slices deliberately left unprotected so oomd reclaims them first. |
