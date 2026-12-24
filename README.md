@@ -27,7 +27,7 @@ The flake exposes:
 - `apps.<system>.detect-level`
 - `checks.<system>.eval-tests`, `checks.<system>.system-manager-eval-tests` and
   `checks.<system>.user-memory-eval-tests`
-- `lib.checkSets.on-demand.<system>.swappiness-relief-vm-test` and
+- `legacyPackages.<system>.swappiness-relief-vm-test` and
   `.zram-drift-vm-test`
 - `formatter.<system>` (nixfmt-rfc-style)
 
@@ -408,7 +408,7 @@ The three evaluation-time checks are ordinary flake outputs, so
 `*-vm-test` tests use `pkgs.testers.nixosTest` ephemeral QEMU VMs and are
 not in `checks`: neither `nix flake check` nor a CI job builds them, so the
 runtime behaviour they prove is not checked by a push. By hand:
-`nix build .#lib.checkSets.on-demand.x86_64-linux.zram-drift-vm-test`.
+`nix build -L .#zram-drift-vm-test`.
 
 CI selects checks through `.ci/ccid.toml` and runs them with
 `.ci/run-cached.sh`:

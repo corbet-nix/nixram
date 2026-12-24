@@ -74,12 +74,6 @@
           '';
         };
 
-      # Tests that start a machine: on demand only, so neither `nix flake check` nor a CI job builds them.
-      machineTests = [
-        "swappiness-relief-vm-test"
-        "zram-drift-vm-test"
-      ];
-
       allChecks = forAllSystems (
         system:
         import ./checks {
@@ -115,12 +109,19 @@
         };
       });
 
-      checks = nixpkgs.lib.mapAttrs (_: c: removeAttrs c machineTests) allChecks;
+      # The tests that start a machine. No CI job starts them; a CI run names them as NOT run (.ci/not-run.sh).
+      # By hand, on a machine with /dev/kvm: nix build -L .#NAME
+      lib.checkSets.on-demand = [
+        "swappiness-relief-vm-test"
+        "zram-drift-vm-test"
+      ];
 
-      # The tests that start a machine, whole. By hand: nix build .#lib.checkSets.on-demand.x86_64-linux.<name>
-      lib.checkSets.on-demand = nixpkgs.lib.mapAttrs (
-        _: c: nixpkgs.lib.getAttrs (builtins.filter (n: c ? ${n}) machineTests) c
-      ) allChecks;
+      # What `nix flake check` builds, here and in CI: every test except those on demand.
+      checks = forAllSystems (system: removeAttrs self.legacyPackages.${system} self.lib.checkSets.on-demand);
+
+      # Every test by its name. Not under `checks`, because `nix flake check` builds all there is; of this output it
+      # builds nothing.
+      legacyPackages = allChecks;
 
       formatter = forAllSystems (system: (pkgsFor system).nixfmt-rfc-style);
     };
