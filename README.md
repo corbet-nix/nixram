@@ -25,14 +25,14 @@ The flake exposes:
 - `systemManagerModules.nixram` (also `systemManagerModules.default`)
 - `homeManagerModules.nixram` (also `homeManagerModules.default`)
 - `apps.<system>.detect-level`
-- `checks.<system>.eval-tests`, `checks.<system>.swappiness-relief-vm-test`,
-  `checks.<system>.zram-drift-vm-test`,
-  `checks.<system>.system-manager-eval-tests`, and
+- `checks.<system>.eval-tests`, `checks.<system>.system-manager-eval-tests` and
   `checks.<system>.user-memory-eval-tests`
+- `lib.checkSets.on-demand.<system>.swappiness-relief-vm-test` and
+  `.zram-drift-vm-test`
 - `formatter.<system>` (nixfmt-rfc-style)
 
 `apps`, `checks`, and `formatter` are provided for `x86_64-linux` and
-`aarch64-linux`. There are no `packages` or `lib` outputs.
+`aarch64-linux`. There are no `packages` outputs; `lib` holds only the on-demand tests.
 
 ## Family integration
 
@@ -402,11 +402,13 @@ condition; with `state = "enabled"` it renders the user unit wanted by
 | `system-manager-eval-tests` | Evaluates real system-manager configurations through `lib.makeSystemConfig`: sysctl file contents, oomd slices and drop-ins, zswap pre-activation assertions, `/tmp` rules and ZFS mounts, run-time THP writes, user-memory package publication, and negative assertions. No VM is booted. |
 | `user-memory-eval-tests` | Evaluates the Home Manager module against a minimal option stub and checks the PSD config file, user units and timer, the explicit-browser assertion, and both dmemcg-booster states. No VM is booted. |
 
-The checks are ordinary flake outputs, so
+The three evaluation-time checks are ordinary flake outputs, so
 `nix flake check` evaluates and builds them for the current system, and
 `nix build .#checks.<system>.<name>` builds a single one. The two
-`*-vm-test` outputs use `pkgs.testers.nixosTest` ephemeral QEMU VMs; the
-other three are evaluation-time derivations.
+`*-vm-test` tests use `pkgs.testers.nixosTest` ephemeral QEMU VMs and are
+not in `checks`: neither `nix flake check` nor a CI job builds them, so the
+runtime behaviour they prove is not checked by a push. By hand:
+`nix build .#lib.checkSets.on-demand.x86_64-linux.zram-drift-vm-test`.
 
 CI selects checks through `.ci/ccid.toml` and runs them with
 `.ci/run-cached.sh`:

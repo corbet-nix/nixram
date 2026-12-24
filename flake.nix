@@ -73,6 +73,24 @@
             echo "    nixram.level = \"$chosen\";"
           '';
         };
+
+      # Tests that start a machine: on demand only, so neither `nix flake check` nor a CI job builds them.
+      machineTests = [
+        "swappiness-relief-vm-test"
+        "zram-drift-vm-test"
+      ];
+
+      allChecks = forAllSystems (
+        system:
+        import ./checks {
+          pkgs = pkgsFor system;
+          inherit nixpkgs;
+          nixramModule = self.nixosModules.nixram;
+          systemManagerModule = self.systemManagerModules.nixram;
+          systemManagerLib = system-manager.lib;
+          homeModule = self.homeManagerModules.nixram;
+        }
+      );
     in
     {
       nixosModules.nixram = import ./modules/default.nix;
@@ -97,17 +115,12 @@
         };
       });
 
-      checks = forAllSystems (
-        system:
-        import ./checks {
-          pkgs = pkgsFor system;
-          inherit nixpkgs;
-          nixramModule = self.nixosModules.nixram;
-          systemManagerModule = self.systemManagerModules.nixram;
-          systemManagerLib = system-manager.lib;
-          homeModule = self.homeManagerModules.nixram;
-        }
-      );
+      checks = nixpkgs.lib.mapAttrs (_: c: removeAttrs c machineTests) allChecks;
+
+      # The tests that start a machine, whole. By hand: nix build .#lib.checkSets.on-demand.x86_64-linux.<name>
+      lib.checkSets.on-demand = nixpkgs.lib.mapAttrs (
+        _: c: nixpkgs.lib.getAttrs (builtins.filter (n: c ? ${n}) machineTests) c
+      ) allChecks;
 
       formatter = forAllSystems (system: (pkgsFor system).nixfmt-rfc-style);
     };
