@@ -53,7 +53,7 @@ let
   # without deep-forcing the entire system closure the way `deepSeq` would.
   evalFailsBuild =
     extraConfig:
-    !(builtins.tryEval (builtins.seq (evalFor extraConfig).system.build.toplevel true)).success;
+    !(builtins.tryEval (builtins.seq (evalFor extraConfig).system.build.toplevel.drvPath true)).success;
 
   # One test result. `detail` is only read when `ok == false` (in the
   # failure report below), but it's always a plain string here so
