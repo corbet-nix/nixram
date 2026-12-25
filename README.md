@@ -49,7 +49,7 @@ Add the flake and import the NixOS module:
 
 ```nix
 {
-  inputs.nixram.url = "git+https://git.corbet.ch/corbet-nix/nixram-corbet-ch.git?allRefs=1";
+  inputs.nixram.url = "git+https://git.corbet.ch/corbet-nix/nixram.git?allRefs=1";
 
   # in your NixOS configuration:
   imports = [ inputs.nixram.nixosModules.nixram ];
@@ -64,7 +64,7 @@ Add the flake and import the NixOS module:
 a level once on the target machine and commit the result:
 
 ```console
-nix run git+https://git.corbet.ch/corbet-nix/nixram-corbet-ch.git?allRefs=1#detect-level
+nix run git+https://git.corbet.ch/corbet-nix/nixram.git?allRefs=1#detect-level
 ```
 
 The command reads `/proc/meminfo` and prints the level anchor rounded up to
